@@ -17,8 +17,7 @@
     />
     <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
     <style>
       body {
         font-family: "Fredoka", "Noto Sans Devanagari", sans-serif;
@@ -552,25 +551,50 @@
         </div>
       </div>
     </nav>
-    <!-- Cloud Setup Banner -->
+    <!-- Google Drive Setup -->
     <div id="setupBanner" class="max-w-3xl mx-auto mt-4 px-4 hidden">
       <div class="cartoon-card bg-amber-200 p-4 text-sm">
-        <p class="font-extrabold">☁️ Firebase Realtime Database URL</p>
+        <p class="font-extrabold">☁️ Google Drive सेटअप</p>
         <p class="text-xs text-slate-700 mt-0.5">
-          QR स्कैन से दूसरे फ़ोन का प्रिंट दुकानदार तक पहुँचाने के लिए URL ज़रूरी है।
+          OAuth Web Client ID और साझा Drive folder ID डालें। ग्राहक अपने Google खाते
+          से अनुमति देकर उसी folder में PDF भेजेंगे।
         </p>
-        <div class="mt-2 flex gap-2">
+        <p class="text-xs text-slate-700 mt-1">
+          साझा folder में ग्राहकों को Editor access दें। पहली बार Google Drive Picker
+          में वही folder चुनना होगा ताकि ऐप को केवल इस folder की अनुमति मिले। Google
+          Drive API और Picker API enable करें; OAuth consent screen में website
+          origin allow करें और API key को इस origin तक restrict करें।
+        </p>
+        <div class="mt-2 grid grid-cols-1 gap-2">
           <input
             type="text"
-            id="firebaseUrlInput"
-            placeholder="https://your-project-default-rtdb.firebaseio.com"
-            class="cartoon-input flex-1 p-2 bg-white text-xs font-semibold"
+            id="googleClientIdInput"
+            placeholder="Google OAuth Web Client ID"
+            class="cartoon-input w-full p-2 bg-white text-xs font-semibold"
+          />
+          <input
+            type="text"
+            id="driveFolderIdInput"
+            placeholder="Google Drive shared folder ID"
+            class="cartoon-input w-full p-2 bg-white text-xs font-semibold"
+          />
+          <input
+            type="text"
+            id="googleApiKeyInput"
+            placeholder="Google API key (Picker)"
+            class="cartoon-input w-full p-2 bg-white text-xs font-semibold"
+          />
+          <input
+            type="text"
+            id="googleProjectNumberInput"
+            placeholder="Google Cloud project number"
+            class="cartoon-input w-full p-2 bg-white text-xs font-semibold"
           />
           <button
-            onclick="saveFirebaseUrl()"
+            onclick="saveDriveSettings()"
             class="cartoon-btn bg-emerald-400 px-4 py-2 font-extrabold text-xs"
           >
-            कनेक्ट
+            सेटिंग सेव और QR अपडेट करें
           </button>
         </div>
       </div>
@@ -832,7 +856,7 @@
             onclick="toggleSetupBanner()"
             class="mt-3 text-xs font-extrabold underline"
           >
-            ⚙️ क्लाउड URL
+            ⚙️ Drive सेटिंग
           </button>
         </div>
         <div class="cartoon-card p-6 bg-white space-y-3">
@@ -889,21 +913,21 @@
         </div>
         <div class="cartoon-card p-4 bg-white space-y-2">
           <p id="shopUserLabel" class="text-xs font-bold text-slate-600">
-            लॉगिन नहीं है
+            Google Drive कनेक्ट नहीं है
           </p>
           <button
             id="loginBtn"
             onclick="loginShopkeeper()"
             class="cartoon-btn w-full bg-emerald-400 p-3 font-extrabold text-sm"
           >
-            🔐 Google लॉग इन
+            🔐 Google Drive कनेक्ट
           </button>
           <button
             id="logoutBtn"
             onclick="logoutShopkeeper()"
             class="cartoon-btn w-full bg-rose-400 p-3 font-extrabold text-sm hidden"
           >
-            🚪 लॉगआउट
+            🚪 Google Drive डिस्कनेक्ट
           </button>
         </div>
       </div>
@@ -919,10 +943,11 @@
               <input type="checkbox" id="autoDeleteCheck" checked /> ऑटो-डिलीट
             </label>
             <button
+              id="refreshQueueButton"
               onclick="fetchShopQueue()"
               class="cartoon-btn bg-sky-300 px-3 py-1.5 font-extrabold text-xs"
             >
-              🔄
+              🔄 Refresh Queue
             </button>
           </div>
         </div>
@@ -940,36 +965,20 @@
         singleDataUrl = null;
       let passportRawDataUrl = null;
       let latestPdfUrl = null;
-      let dbUrl = localStorage.getItem("printmitra_db_url") || "";
-      let authReady = false;
-      // अपना Firebase Config यहाँ डालें (Google Login के लिए)
-      const firebaseConfig = {
-        apiKey: "YOUR_FIREBASE_API_KEY",
-        authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-        projectId: "YOUR_PROJECT_ID",
-        appId: "YOUR_APP_ID",
-      };
-      if (
-        firebaseConfig.apiKey !== "YOUR_FIREBASE_API_KEY" &&
-        typeof firebase !== "undefined"
-      ) {
-        firebase.initializeApp(firebaseConfig);
-        authReady = true;
-        firebase.auth().onAuthStateChanged((user) => {
-          const label = document.getElementById("shopUserLabel");
-          const loginBtn = document.getElementById("loginBtn");
-          const logoutBtn = document.getElementById("logoutBtn");
-          if (user) {
-            label.textContent = `✅ ${user.email || user.displayName}`;
-            loginBtn.classList.add("hidden");
-            logoutBtn.classList.remove("hidden");
-          } else {
-            label.textContent = "लॉगिन नहीं है";
-            loginBtn.classList.remove("hidden");
-            logoutBtn.classList.add("hidden");
-          }
-        });
-      }
+      let googleClientId =
+        localStorage.getItem("printmitra_google_client_id") || "";
+      let driveFolderId =
+        localStorage.getItem("printmitra_drive_folder_id") || "";
+      let googleApiKey =
+        localStorage.getItem("printmitra_google_api_key") || "";
+      let googleProjectNumber =
+        localStorage.getItem("printmitra_google_project_number") || "";
+      let driveAccessToken = "";
+      let driveTokenExpiresAt = 0;
+      let driveTokenClient = null;
+      let driveTokenRequest = null;
+      let currentDriveRole = "";
+      const driveFolderGrants = new Set();
       function populatePassportCounts() {
         const passportCount = document.getElementById("passportCount");
         const copyCount = document.getElementById("copyCount");
@@ -991,30 +1000,38 @@
         populatePassportCounts();
         const params = new URLSearchParams(window.location.search);
         const mode = params.get("mode");
-        const cloudParam = params.get("db");
+        const clientParam = params.get("client");
+        const folderParam = params.get("folder");
+        const apiKeyParam = params.get("key");
+        const projectParam = params.get("project");
         const shopParam = params.get("shop");
-        if (cloudParam) {
-          try {
-            const clean = decodeURIComponent(cloudParam).replace(/\/$/, "");
-            if (isFirebaseDatabaseUrl(clean)) {
-              dbUrl = clean;
-              localStorage.setItem("printmitra_db_url", dbUrl);
-            }
-          } catch (error) {
-            console.warn("Invalid database URL in page parameters.", error);
-          }
+        if (clientParam) {
+          googleClientId = clientParam;
+          localStorage.setItem("printmitra_google_client_id", googleClientId);
+        }
+        if (folderParam) {
+          driveFolderId = folderParam;
+          localStorage.setItem("printmitra_drive_folder_id", driveFolderId);
+        }
+        if (apiKeyParam) {
+          googleApiKey = apiKeyParam;
+          localStorage.setItem("printmitra_google_api_key", googleApiKey);
+        }
+        if (projectParam) {
+          googleProjectNumber = projectParam;
+          localStorage.setItem(
+            "printmitra_google_project_number",
+            googleProjectNumber,
+          );
         }
         if (shopParam) {
-          try {
-            localStorage.setItem(
-              "printmitra_shop_name",
-              decodeURIComponent(shopParam).trim(),
-            );
-          } catch (error) {
-            console.warn("Invalid shop name in page parameters.", error);
-          }
+          localStorage.setItem("printmitra_shop_name", shopParam.trim());
         }
-        if (dbUrl) document.getElementById("firebaseUrlInput").value = dbUrl;
+        document.getElementById("googleClientIdInput").value = googleClientId;
+        document.getElementById("driveFolderIdInput").value = driveFolderId;
+        document.getElementById("googleApiKeyInput").value = googleApiKey;
+        document.getElementById("googleProjectNumberInput").value =
+          googleProjectNumber;
         loadShopSettings();
         if (mode === "customer") {
           document.getElementById("navbar").classList.add("hidden");
@@ -1024,8 +1041,9 @@
           document.getElementById("welcomeScreen").classList.add("hidden");
           switchMode("shop");
         }
+        updateDriveAuthUi();
         generateQR();
-        setInterval(fetchShopQueue, 4000);
+        showDriveQueuePrompt();
       };
       function enterApp() {
         document.getElementById("welcomeScreen").classList.add("hidden");
@@ -1034,7 +1052,12 @@
       function enterAsShopkeeper() {
         document.getElementById("welcomeScreen").classList.add("hidden");
         switchMode("shop");
-        if (!dbUrl)
+        if (
+          !googleClientId ||
+          !driveFolderId ||
+          !googleApiKey ||
+          !googleProjectNumber
+        )
           document.getElementById("setupBanner").classList.remove("hidden");
       }
       function showWelcome() {
@@ -1053,31 +1076,48 @@
         window.print();
         setTimeout(cleanup, 60000);
       }
-      function isFirebaseDatabaseUrl(value) {
-        return /^https:\/\/[a-z0-9.-]+\.(firebaseio\.com|firebasedatabase\.app)$/i.test(
-          value,
-        );
-      }
-      function saveFirebaseUrl() {
-        const val = document
-          .getElementById("firebaseUrlInput")
-          .value.trim()
-          .replace(/\/$/, "");
-        if (!val) {
-          dbUrl = "";
-          localStorage.removeItem("printmitra_db_url");
-          document.getElementById("setupBanner").classList.add("hidden");
-          generateQR();
-          fetchShopQueue();
+      function saveDriveSettings() {
+        const clientId = document
+          .getElementById("googleClientIdInput")
+          .value.trim();
+        const folderId = document
+          .getElementById("driveFolderIdInput")
+          .value.trim();
+        const apiKey = document
+          .getElementById("googleApiKeyInput")
+          .value.trim();
+        const projectNumber = document
+          .getElementById("googleProjectNumberInput")
+          .value.trim();
+        if (
+          !clientId ||
+          !/^[^@\s]+\.apps\.googleusercontent\.com$/.test(clientId)
+        ) {
+          alert("सही Google OAuth Web Client ID डालें।");
           return;
         }
-        if (!isFirebaseDatabaseUrl(val))
-          return alert("सही Firebase RTDB URL डालें");
-        dbUrl = val;
-        localStorage.setItem("printmitra_db_url", dbUrl);
+        if (!folderId || !/^[A-Za-z0-9_-]+$/.test(folderId)) {
+          alert("सही Google Drive folder ID डालें।");
+          return;
+        }
+        if (!apiKey || !projectNumber || !/^\d+$/.test(projectNumber)) {
+          alert("Google API key और numeric Cloud project number डालें।");
+          return;
+        }
+        googleClientId = clientId;
+        driveFolderId = folderId;
+        googleApiKey = apiKey;
+        googleProjectNumber = projectNumber;
+        localStorage.setItem("printmitra_google_client_id", googleClientId);
+        localStorage.setItem("printmitra_drive_folder_id", driveFolderId);
+        localStorage.setItem("printmitra_google_api_key", googleApiKey);
+        localStorage.setItem(
+          "printmitra_google_project_number",
+          googleProjectNumber,
+        );
         document.getElementById("setupBanner").classList.add("hidden");
         generateQR();
-        fetchShopQueue();
+        showDriveQueuePrompt();
       }
       function switchMode(mode) {
         const cust = document.getElementById("customerSection");
@@ -1100,9 +1140,14 @@
             "cartoon-btn bg-yellow-300 px-3 py-1.5 font-extrabold text-xs md:text-sm";
           btnCust.className =
             "cartoon-btn bg-white px-3 py-1.5 font-extrabold text-xs md:text-sm";
-          if (!dbUrl)
+          if (
+            !googleClientId ||
+            !driveFolderId ||
+            !googleApiKey ||
+            !googleProjectNumber
+          )
             document.getElementById("setupBanner").classList.remove("hidden");
-          fetchShopQueue();
+          showDriveQueuePrompt();
         }
       }
       function setDocType(type) {
@@ -1203,17 +1248,202 @@
         }
         updatePriceDisplay();
       }
-      function loginShopkeeper() {
-        if (!authReady) return alert("पहले कोड में firebaseConfig भरें।");
-        const provider = new firebase.auth.GoogleAuthProvider();
-        firebase
-          .auth()
-          .signInWithPopup(provider)
-          .catch((e) => alert(e.message));
+      function updateDriveAuthUi() {
+        const label = document.getElementById("shopUserLabel");
+        const loginBtn = document.getElementById("loginBtn");
+        const logoutBtn = document.getElementById("logoutBtn");
+        const connected =
+          currentDriveRole === "shopkeeper" &&
+          driveAccessToken &&
+          Date.now() < driveTokenExpiresAt;
+        label.textContent = connected
+          ? "✅ Google Drive कनेक्ट है"
+          : "Google Drive कनेक्ट नहीं है";
+        loginBtn.classList.toggle("hidden", Boolean(connected));
+        logoutBtn.classList.toggle("hidden", !connected);
+      }
+      function driveFolderGrantKey() {
+        return `printmitra_drive_folder_grant:${googleClientId}:${driveFolderId}`;
+      }
+      function loadDrivePicker() {
+        if (window.google?.picker) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+          const loadPickerApi = () => {
+            if (!window.gapi?.load) {
+              reject(new Error("Google Picker API लोड नहीं हुई।"));
+              return;
+            }
+            gapi.load("picker", {
+              callback: resolve,
+              onerror: () => reject(new Error("Google Picker लोड नहीं हुई।")),
+              timeout: 10000,
+              ontimeout: () =>
+                reject(new Error("Google Picker लोड होने में समय लगा।")),
+            });
+          };
+          if (window.gapi?.load) {
+            loadPickerApi();
+            return;
+          }
+          const script = document.createElement("script");
+          script.src = "https://apis.google.com/js/api.js";
+          script.async = true;
+          script.onload = loadPickerApi;
+          script.onerror = () =>
+            reject(new Error("Google Picker script डाउनलोड नहीं हुई।"));
+          document.head.appendChild(script);
+        });
+      }
+      async function ensureDriveFolderSelected(accessToken) {
+        const grantKey = driveFolderGrantKey();
+        if (driveFolderGrants.has(grantKey)) return;
+        if (!googleApiKey || !googleProjectNumber) {
+          throw new Error(
+            "Google Picker API key और Cloud project number सेट करें।",
+          );
+        }
+        await loadDrivePicker();
+        await new Promise((resolve, reject) => {
+          const view = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
+            .setIncludeFolders(true)
+            .setSelectFolderEnabled(true);
+          const picker = new google.picker.PickerBuilder()
+            .setDeveloperKey(googleApiKey)
+            .setAppId(googleProjectNumber)
+            .setOAuthToken(accessToken)
+            .addView(view)
+            .setTitle("दुकान का साझा Drive folder चुनें")
+            .setCallback((data) => {
+              if (data.action === google.picker.Action.CANCEL) {
+                reject(new Error("Folder चयन रद्द किया गया।"));
+                return;
+              }
+              if (data.action !== google.picker.Action.PICKED) return;
+              const pickedFolder = data.docs?.[0];
+              if (!pickedFolder || pickedFolder.id !== driveFolderId) {
+                reject(
+                  new Error(
+                    "QR में दिया गया वही shared folder चुनें और उसमें Editor access रखें।",
+                  ),
+                );
+                return;
+              }
+              driveFolderGrants.add(grantKey);
+              resolve();
+            })
+            .build();
+          picker.setVisible(true);
+        });
+      }
+      function requestDriveAccessToken(role) {
+        if (
+          !googleClientId ||
+          !driveFolderId ||
+          !googleApiKey ||
+          !googleProjectNumber
+        ) {
+          return Promise.reject(
+            new Error(
+              "OAuth Client ID, shared folder ID, API key और project number सेट करें।",
+            ),
+          );
+        }
+        if (driveAccessToken && Date.now() + 60000 < driveTokenExpiresAt) {
+          currentDriveRole = role;
+          updateDriveAuthUi();
+          return Promise.resolve(driveAccessToken);
+        }
+        if (!window.google?.accounts?.oauth2) {
+          return Promise.reject(
+            new Error("Google OAuth लोड नहीं हुआ। इंटरनेट कनेक्शन जाँचें।"),
+          );
+        }
+        if (driveTokenRequest) return driveTokenRequest;
+        driveTokenRequest = new Promise((resolve, reject) => {
+          let settled = false;
+          const finish = (error, token) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            driveTokenRequest = null;
+            if (error) reject(error);
+            else {
+              driveAccessToken = token.access_token;
+              driveTokenExpiresAt =
+                Date.now() + Number(token.expires_in || 3600) * 1000;
+              currentDriveRole = role;
+              updateDriveAuthUi();
+              resolve(driveAccessToken);
+            }
+          };
+          const timeout = setTimeout(
+            () => finish(new Error("Google authorization timed out.")),
+            60000,
+          );
+          try {
+            driveTokenClient = google.accounts.oauth2.initTokenClient({
+              client_id: googleClientId,
+              scope: "https://www.googleapis.com/auth/drive.file",
+              callback: (response) => {
+                if (response.error) {
+                  finish(
+                    new Error(response.error_description || response.error),
+                  );
+                } else {
+                  finish(null, response);
+                }
+              },
+              error_callback: (error) =>
+                finish(
+                  new Error(error.message || "Google authorization failed."),
+                ),
+            });
+            driveTokenClient.requestAccessToken({ prompt: "" });
+          } catch (error) {
+            finish(error);
+          }
+        });
+        return driveTokenRequest;
+      }
+      async function loginShopkeeper() {
+        try {
+          const accessToken = await requestDriveAccessToken("shopkeeper");
+          await ensureDriveFolderSelected(accessToken);
+          await fetchShopQueue();
+        } catch (error) {
+          console.error(error);
+          alert(error.message);
+        }
       }
       function logoutShopkeeper() {
-        if (!authReady) return;
-        firebase.auth().signOut();
+        if (driveAccessToken && window.google?.accounts?.oauth2) {
+          google.accounts.oauth2.revoke(driveAccessToken, () => {});
+        }
+        driveAccessToken = "";
+        driveTokenExpiresAt = 0;
+        currentDriveRole = "";
+        driveFolderGrants.clear();
+        updateDriveAuthUi();
+        showDriveQueuePrompt();
+      }
+      function showDriveQueuePrompt() {
+        const list = document.getElementById("queueList");
+        if (
+          !googleClientId ||
+          !driveFolderId ||
+          !googleApiKey ||
+          !googleProjectNumber
+        ) {
+          list.textContent =
+            "Google Drive OAuth Client ID, shared folder ID, API key और project number सेट करें।";
+        } else if (
+          !driveAccessToken ||
+          Date.now() >= driveTokenExpiresAt ||
+          currentDriveRole !== "shopkeeper"
+        ) {
+          list.textContent =
+            "Shopkeeper Google Drive कनेक्ट करें, फिर Refresh Queue दबाकर PDF लाएँ।";
+        }
       }
       function generateQR() {
         const el = document.getElementById("qrcode");
@@ -1223,7 +1453,10 @@
           document.getElementById("shopNameInput").value || ""
         ).trim();
         const qs = new URLSearchParams({ mode: "customer" });
-        if (dbUrl) qs.set("db", dbUrl);
+        if (googleClientId) qs.set("client", googleClientId);
+        if (driveFolderId) qs.set("folder", driveFolderId);
+        if (googleApiKey) qs.set("key", googleApiKey);
+        if (googleProjectNumber) qs.set("project", googleProjectNumber);
         if (shopName) qs.set("shop", shopName);
         const link = `${base}?${qs.toString()}`;
         if (typeof QRCode === "undefined") {
@@ -1720,6 +1953,14 @@
           sendButton.disabled = false;
           sendButton.removeAttribute("aria-busy");
         };
+        let accessToken;
+        try {
+          accessToken = await requestDriveAccessToken("customer");
+          await ensureDriveFolderSelected(accessToken);
+        } catch (error) {
+          fail(`Google Drive कनेक्ट नहीं हुआ: ${error.message}`);
+          return;
+        }
         try {
           if (docType === "idcard") {
             if (!frontDataUrl || !backDataUrl) {
@@ -1783,53 +2024,58 @@
             hour: "2-digit",
             minute: "2-digit",
           }),
-          pdf: pdfDataUri,
         };
-        if (dbUrl) {
-          try {
-            const res = await fetch(`${dbUrl}/prints.json`, {
+        try {
+          const pdfBlob = pdfDataUriToBlob(pdfDataUri);
+          const safeName =
+            name.replace(/[\\/:*?"<>|]/g, "_").slice(0, 60) || "Mitra";
+          const safeType =
+            label.replace(/[\\/:*?"<>|]/g, "_").slice(0, 80) || "Print";
+          const metadata = {
+            name: `${safeName}_${safeType}_${Date.now()}.pdf`,
+            mimeType: "application/pdf",
+            parents: [driveFolderId],
+            description: `${payload.type} · ${payload.time}`,
+          };
+          const boundary = `printmitra_${crypto.randomUUID().replace(/-/g, "")}`;
+          const body = new Blob(
+            [
+              `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`,
+              `--${boundary}\r\nContent-Type: application/pdf\r\n\r\n`,
+              pdfBlob,
+              `\r\n--${boundary}--`,
+            ],
+            { type: `multipart/related; boundary=${boundary}` },
+          );
+          const response = await fetch(
+            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,createdTime",
+            {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          } catch (error) {
-            console.error(error);
-            const reason =
-              error instanceof Error && error.message.startsWith("HTTP ")
-                ? error.message
-                : "नेटवर्क कनेक्शन उपलब्ध नहीं है";
-            fail(
-              `Firebase में PDF सेव नहीं हुई (${reason})। URL और database rules जाँचें।`,
-            );
-            return;
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                "Content-Type": body.type,
+              },
+              body,
+            },
+          );
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            const apiMessage =
+              result.error?.message || `HTTP ${response.status}`;
+            throw new Error(apiMessage);
           }
-        } else {
-          try {
-            let local = [];
-            try {
-              const parsed = JSON.parse(
-                localStorage.getItem("printmitra_local") || "[]",
-              );
-              if (Array.isArray(parsed)) local = parsed;
-            } catch (error) {
-              console.warn("Resetting invalid local print queue.", error);
-            }
-            local.push({ id: String(Date.now()), ...payload });
-            localStorage.setItem("printmitra_local", JSON.stringify(local));
-          } catch (error) {
-            console.error(error);
-            fail(
-              "PDF तैयार है, लेकिन इस डिवाइस की क्यू में सेव नहीं हुआ। डाउनलोड बटन से फ़ाइल सेव करें।",
-            );
-            return;
-          }
+          if (!result.id) throw new Error("Drive API ने file ID नहीं लौटाई।");
+        } catch (error) {
+          console.error(error);
+          fail(
+            `PDF Google Drive में upload नहीं हुई: ${error.message}. Shared folder की Editor permission जाँचें। PDF डाउनलोड बटन उपलब्ध है।`,
+          );
+          return;
         }
         statusBox.className =
           "p-3 rounded-xl border-2 border-slate-900 text-center font-extrabold text-sm bg-emerald-300";
-        statusBox.textContent = dbUrl
-          ? "🎉 PDF दुकानदार की क्लाउड क्यू में पहुँच गया है!"
-          : "✅ PDF इस डिवाइस की क्यू में सेव है। दूसरे डिवाइस पर भेजने के लिए Firebase URL सेट करें।";
+        statusBox.textContent =
+          "🎉 PDF साझा Google Drive folder में upload हो गई है!";
         sendButton.disabled = false;
         sendButton.removeAttribute("aria-busy");
         if (
@@ -1852,65 +2098,77 @@
       }
       async function fetchShopQueue() {
         const list = document.getElementById("queueList");
-        let items = [];
-        if (dbUrl) {
-          try {
-            const res = await fetch(`${dbUrl}/prints.json`);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
-            if (data)
-              items = Object.keys(data)
-                .map((k) => ({ id: k, ...data[k] }))
-                .reverse();
-          } catch (e) {
-            console.error(e);
+        const refreshButton = document.getElementById("refreshQueueButton");
+        refreshButton.disabled = true;
+        try {
+          list.textContent = "Google Drive queue लोड हो रही है...";
+          const accessToken = await requestDriveAccessToken("shopkeeper");
+          await ensureDriveFolderSelected(accessToken);
+          const params = new URLSearchParams({
+            q: `'${driveFolderId}' in parents and trashed = false and mimeType = 'application/pdf'`,
+            fields: "files(id,name,mimeType,createdTime,webViewLink)",
+            orderBy: "createdTime desc",
+            pageSize: "100",
+            supportsAllDrives: "true",
+            includeItemsFromAllDrives: "true",
+          });
+          const response = await fetch(
+            `https://www.googleapis.com/drive/v3/files?${params}`,
+            { headers: { Authorization: `Bearer ${accessToken}` } },
+          );
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            throw new Error(result.error?.message || `HTTP ${response.status}`);
+          }
+          const items = result.files || [];
+          queueStore.clear();
+          if (!items.length) {
             list.innerHTML =
-              '<div class="text-center py-10"><p class="font-extrabold text-rose-600">क्लाउड क्यू लोड नहीं हुई। Firebase URL और नियम जाँचें।</p></div>';
-            queueStore.clear();
-            return;
+              '<div class="text-center py-10"><span class="text-5xl block mb-2">📭</span><p class="font-extrabold text-slate-500">इस shared folder में कोई PDF नहीं है।</p></div>';
+          } else {
+            list.innerHTML = items
+              .map((item) => {
+                queueStore.set(String(item.id), item);
+                const time = item.createdTime
+                  ? new Date(item.createdTime).toLocaleString()
+                  : "";
+                return `<div class="flex flex-wrap justify-between items-center p-4 border-2 border-slate-900 rounded-2xl bg-sky-50 gap-2"><div><span class="bg-yellow-300 border border-slate-900 text-[10px] font-extrabold px-2 py-0.5 rounded-full">Google Drive PDF</span><p class="font-extrabold text-lg mt-0.5">📄 ${escapeText(item.name)}</p><p class="text-xs font-bold text-slate-500">⏰ ${escapeText(time)}</p></div><div class="flex gap-2"><button data-id="${escapeText(item.id)}" class="js-print cartoon-btn bg-emerald-400 px-4 py-2 font-extrabold text-sm">🖨️ Print PDF</button><button data-id="${escapeText(item.id)}" class="js-del cartoon-btn bg-rose-400 px-3 py-2 font-extrabold text-sm">🗑️</button></div></div>`;
+              })
+              .join("");
+            list
+              .querySelectorAll(".js-print")
+              .forEach((button) =>
+                button.addEventListener("click", () =>
+                  printPdfData(button.dataset.id),
+                ),
+              );
+            list
+              .querySelectorAll(".js-del")
+              .forEach((button) =>
+                button.addEventListener("click", () =>
+                  deleteItem(button.dataset.id),
+                ),
+              );
           }
-        } else {
-          try {
-            const parsed = JSON.parse(
-              localStorage.getItem("printmitra_local") || "[]",
-            );
-            if (Array.isArray(parsed)) items = parsed.reverse();
-          } catch (error) {
-            console.warn("Resetting invalid local print queue.", error);
-            localStorage.removeItem("printmitra_local");
-          }
+        } catch (error) {
+          console.error(error);
+          queueStore.clear();
+          list.textContent = `Drive queue लोड नहीं हुई: ${error.message}`;
+        } finally {
+          refreshButton.disabled = false;
         }
-        queueStore.clear();
-        if (!items.length) {
-          list.innerHTML = `<div class="text-center py-10"><span class="text-5xl block mb-2 animate-mascot">📭</span><p class="font-extrabold text-slate-500">अभी कोई नया प्रिंट नहीं आया है...</p></div>`;
-          return;
-        }
-        list.innerHTML = items
-          .map((item) => {
-            queueStore.set(String(item.id), item.pdf);
-            return `                     <div class="flex flex-wrap justify-between items-center p-4 border-2 border-slate-900 rounded-2xl bg-sky-50 gap-2">                         <div>                             <span class="bg-yellow-300 border border-slate-900 text-[10px] font-extrabold px-2 py-0.5 rounded-full">${escapeText(item.type)}</span>                             <p class="font-extrabold text-lg mt-0.5">📄 ${escapeText(item.name)}_A4.pdf</p>                             <p class="text-xs font-bold text-slate-500">⏰ ${escapeText(item.time)}</p>                         </div>                         <div class="flex gap-2">                             <button data-id="${escapeText(item.id)}" class="js-print cartoon-btn bg-emerald-400 px-4 py-2 font-extrabold text-sm">🖨️ Print A4</button>                             <button data-id="${escapeText(item.id)}" class="js-del cartoon-btn bg-rose-400 px-3 py-2 font-extrabold text-sm">🗑️</button>                         </div>                     </div>`;
-          })
-          .join("");
-        list
-          .querySelectorAll(".js-print")
-          .forEach((btn) =>
-            btn.addEventListener("click", () => printPdfData(btn.dataset.id)),
-          );
-        list
-          .querySelectorAll(".js-del")
-          .forEach((btn) =>
-            btn.addEventListener("click", () => deleteItem(btn.dataset.id)),
-          );
+      }
+      function pdfDataUriToBlob(dataUri) {
+        const parts = dataUri.split(",");
+        if (parts.length !== 2) throw new Error("Invalid PDF data");
+        const raw = atob(parts[1]);
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        return new Blob([bytes], { type: "application/pdf" });
       }
       function dataUriToBlobUrl(dataUri) {
         try {
-          const parts = dataUri.split(",");
-          const mime =
-            (parts[0].match(/:(.*?);/) || [])[1] || "application/pdf";
-          const raw = atob(parts[1]);
-          const arr = new Uint8Array(raw.length);
-          for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
-          return URL.createObjectURL(new Blob([arr], { type: mime }));
+          return URL.createObjectURL(pdfDataUriToBlob(dataUri));
         } catch (error) {
           console.error("Invalid PDF data.", error);
           throw new Error("Invalid PDF data");
@@ -1928,23 +2186,35 @@
         link.click();
         link.remove();
       }
-      function printPdfData(id) {
-        const dataUri = queueStore.get(String(id));
-        if (!dataUri) return;
-        let blobUrl;
-        try {
-          blobUrl = dataUriToBlobUrl(dataUri);
-        } catch (error) {
-          alert("यह PDF पढ़ने योग्य नहीं है। इसे क्यू से हटाकर फिर भेजें।");
-          return;
-        }
+      async function printPdfData(id) {
+        const item = queueStore.get(String(id));
+        if (!item) return;
         const win = window.open("", "_blank");
         if (!win) {
-          URL.revokeObjectURL(blobUrl);
           alert("प्रिंट विंडो खोलने के लिए पॉप-अप अनुमति दें।");
           return;
         }
         win.document.title = "Print Mitra - A4 Print";
+        win.document.body.textContent = "Drive से PDF डाउनलोड हो रही है...";
+        let blobUrl = "";
+        try {
+          const accessToken = await requestDriveAccessToken("shopkeeper");
+          const response = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.id)}?alt=media&supportsAllDrives=true`,
+            { headers: { Authorization: `Bearer ${accessToken}` } },
+          );
+          if (!response.ok) {
+            throw new Error(`PDF download failed (HTTP ${response.status})`);
+          }
+          const pdfBlob = await response.blob();
+          if (!pdfBlob.size) throw new Error("Downloaded PDF is empty");
+          blobUrl = URL.createObjectURL(pdfBlob);
+        } catch (error) {
+          console.error(error);
+          win.close();
+          alert(`Drive PDF नहीं खुली: ${error.message}`);
+          return;
+        }
         win.document.documentElement.style.width = "100%";
         win.document.documentElement.style.height = "100%";
         const iframe = win.document.createElement("iframe");
@@ -1955,7 +2225,6 @@
         win.document.body.style.margin = "0";
         win.document.body.style.width = "100%";
         win.document.body.style.height = "100%";
-        win.document.body.appendChild(iframe);
         let printStarted = false;
         const startPrint = () => {
           if (printStarted) return;
@@ -1966,6 +2235,7 @@
         iframe.addEventListener("load", () => setTimeout(startPrint, 300), {
           once: true,
         });
+        win.document.body.replaceChildren(iframe);
         const deleteAfterPrint = () => {
           if (document.getElementById("autoDeleteCheck").checked) {
             deleteItem(id);
@@ -1977,33 +2247,29 @@
         setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
       }
       async function deleteItem(id) {
-        if (dbUrl) {
-          try {
-            const res = await fetch(
-              `${dbUrl}/prints/${encodeURIComponent(id)}.json`,
-              { method: "DELETE" },
-            );
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          } catch (error) {
-            console.error(error);
-            alert("क्लाउड से आइटम हटाने में समस्या आई।");
-            return;
+        try {
+          const accessToken = await requestDriveAccessToken("shopkeeper");
+          const response = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true`,
+            {
+              method: "PATCH",
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ trashed: true }),
+            },
+          );
+          if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            throw new Error(result.error?.message || `HTTP ${response.status}`);
           }
-        } else {
-          let local = [];
-          try {
-            const parsed = JSON.parse(
-              localStorage.getItem("printmitra_local") || "[]",
-            );
-            if (Array.isArray(parsed)) {
-              local = parsed.filter((i) => String(i.id) !== String(id));
-            }
-          } catch (error) {
-            console.warn("Could not parse local print queue.", error);
-          }
-          localStorage.setItem("printmitra_local", JSON.stringify(local));
+        } catch (error) {
+          console.error(error);
+          alert(`Drive से PDF हटाई नहीं जा सकी: ${error.message}`);
+          return;
         }
-        fetchShopQueue();
+        await fetchShopQueue();
       }
     </script>
   </body>
