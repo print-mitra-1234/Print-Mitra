@@ -956,7 +956,6 @@
     </div>
     <script>
       const queueStore = new Map();
-      const queuePreviewUrls = new Map();
       let cropper = null,
         currentSide = "",
         docType = "idcard",
@@ -2159,8 +2158,6 @@
         const refreshButton = document.getElementById("refreshQueueButton");
         refreshButton.disabled = true;
         try {
-          queuePreviewUrls.forEach((url) => URL.revokeObjectURL(url));
-          queuePreviewUrls.clear();
           list.textContent = "Google Drive queue लोड हो रही है...";
           const accessToken = await requestDriveAccessToken("shopkeeper");
           await ensureDriveFolderSelected(accessToken);
@@ -2192,16 +2189,15 @@
                 const time = item.createdTime
                   ? new Date(item.createdTime).toLocaleString()
                   : "";
-                return `<div class="queue-item p-4 border-2 border-slate-900 rounded-2xl bg-sky-50 space-y-3"><div class="flex flex-wrap justify-between items-center gap-2"><div><span class="bg-yellow-300 border border-slate-900 text-[10px] font-extrabold px-2 py-0.5 rounded-full">Google Drive PDF</span><p class="font-extrabold text-lg mt-0.5">📄 ${escapeText(item.name)}</p><p class="text-xs font-bold text-slate-500">⏰ ${escapeText(time)}</p></div><div class="flex gap-2"><button data-id="${escapeText(item.id)}" class="js-preview cartoon-btn bg-sky-300 px-3 py-2 font-extrabold text-sm">👁️ View PDF</button><button data-id="${escapeText(item.id)}" class="js-print cartoon-btn bg-emerald-400 px-4 py-2 font-extrabold text-sm">🖨️ Print PDF</button><button data-id="${escapeText(item.id)}" class="js-del cartoon-btn bg-rose-400 px-3 py-2 font-extrabold text-sm">🗑️</button></div></div><div class="js-preview-container hidden overflow-hidden rounded-xl border border-slate-300 bg-white"><iframe title="PDF preview: ${escapeText(item.name)}" class="js-preview-frame w-full h-[70vh] border-0" loading="lazy"></iframe></div></div>`;
+                return `<div class="queue-item flex flex-wrap justify-between items-center p-4 border-2 border-slate-900 rounded-2xl bg-sky-50 gap-2"><div><span class="bg-yellow-300 border border-slate-900 text-[10px] font-extrabold px-2 py-0.5 rounded-full">Google Drive PDF</span><p class="font-extrabold text-lg mt-0.5">📄 ${escapeText(item.name)}</p><p class="text-xs font-bold text-slate-500">⏰ ${escapeText(time)}</p></div><div class="flex flex-wrap gap-2"><button data-id="${escapeText(item.id)}" class="js-download cartoon-btn bg-sky-300 px-3 py-2 font-extrabold text-sm">⬇️ Download PDF</button><button data-id="${escapeText(item.id)}" class="js-print cartoon-btn bg-emerald-400 px-4 py-2 font-extrabold text-sm">🖨️ Open / Print PDF</button><button data-id="${escapeText(item.id)}" class="js-del cartoon-btn bg-rose-400 px-3 py-2 font-extrabold text-sm">🗑️</button></div></div>`;
               })
               .join("");
-            list
-              .querySelectorAll(".js-preview")
-              .forEach((button) =>
-                button.addEventListener("click", () =>
-                  previewPdfData(button.dataset.id, button),
-                ),
-              );
+            list.querySelectorAll(".js-download").forEach((button) =>
+              button.addEventListener("click", () => {
+                const item = queueStore.get(String(button.dataset.id));
+                if (item) downloadDrivePdf(item.id, item.name, button);
+              }),
+            );
             list
               .querySelectorAll(".js-print")
               .forEach((button) =>
@@ -2262,33 +2258,32 @@
         }
         return new Blob([bytes], { type: "application/pdf" });
       }
-      async function previewPdfData(id, button) {
-        const card = button.closest(".queue-item");
-        const container = card.querySelector(".js-preview-container");
-        const iframe = card.querySelector(".js-preview-frame");
-        if (!container.classList.contains("hidden")) {
-          container.classList.add("hidden");
-          button.textContent = "👁️ View PDF";
-          return;
-        }
-        button.disabled = true;
+      function pdfDownloadName(name) {
+        const safeName = String(name || "Print-Mitra.pdf")
+          .replace(/[\\/:*?"<>|]/g, "_")
+          .trim();
+        return /\.pdf$/i.test(safeName) ? safeName : `${safeName}.pdf`;
+      }
+      function downloadPdfBlob(pdfBlob, name) {
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = pdfDownloadName(name);
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      }
+      async function downloadDrivePdf(id, name, button) {
+        if (button) button.disabled = true;
         try {
-          let blobUrl = queuePreviewUrls.get(String(id));
-          if (!blobUrl) {
-            const accessToken = await requestDriveAccessToken("shopkeeper");
-            blobUrl = URL.createObjectURL(
-              await fetchDrivePdfBlob(id, accessToken),
-            );
-            queuePreviewUrls.set(String(id), blobUrl);
-          }
-          iframe.src = blobUrl;
-          container.classList.remove("hidden");
-          button.textContent = "✖ Hide PDF";
+          const accessToken = await requestDriveAccessToken("shopkeeper");
+          downloadPdfBlob(await fetchDrivePdfBlob(id, accessToken), name);
         } catch (error) {
           console.error(error);
-          alert(`PDF preview नहीं खुली: ${error.message}`);
+          alert(`Drive PDF डाउनलोड नहीं हुई: ${error.message}`);
         } finally {
-          button.disabled = false;
+          if (button) button.disabled = false;
         }
       }
       function dataUriToBlobUrl(dataUri) {
@@ -2316,52 +2311,29 @@
         if (!item) return;
         const win = window.open("", "_blank");
         if (!win) {
-          alert("प्रिंट विंडो खोलने के लिए पॉप-अप अनुमति दें।");
+          downloadDrivePdf(item.id, item.name);
           return;
         }
         win.document.title = "Print Mitra - A4 Print";
         win.document.body.textContent = "Drive से PDF डाउनलोड हो रही है...";
-        let blobUrl = "";
         try {
           const accessToken = await requestDriveAccessToken("shopkeeper");
           const pdfBlob = await fetchDrivePdfBlob(item.id, accessToken);
-          blobUrl = URL.createObjectURL(pdfBlob);
+          const blobUrl = URL.createObjectURL(pdfBlob);
+          win.location.href = blobUrl;
+          const deleteAfterPrint = () => {
+            if (document.getElementById("autoDeleteCheck").checked) {
+              deleteItem(id);
+            }
+            win.removeEventListener("afterprint", deleteAfterPrint);
+          };
+          win.addEventListener("afterprint", deleteAfterPrint, { once: true });
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
         } catch (error) {
           console.error(error);
           win.close();
           alert(`Drive PDF नहीं खुली: ${error.message}`);
-          return;
         }
-        win.document.documentElement.style.width = "100%";
-        win.document.documentElement.style.height = "100%";
-        const iframe = win.document.createElement("iframe");
-        iframe.style.width = "100%";
-        iframe.style.height = "100vh";
-        iframe.style.border = "0";
-        iframe.src = blobUrl;
-        win.document.body.style.margin = "0";
-        win.document.body.style.width = "100%";
-        win.document.body.style.height = "100%";
-        let printStarted = false;
-        const startPrint = () => {
-          if (printStarted) return;
-          printStarted = true;
-          win.focus();
-          win.print();
-        };
-        iframe.addEventListener("load", () => setTimeout(startPrint, 300), {
-          once: true,
-        });
-        win.document.body.replaceChildren(iframe);
-        const deleteAfterPrint = () => {
-          if (document.getElementById("autoDeleteCheck").checked) {
-            deleteItem(id);
-          }
-          win.removeEventListener("afterprint", deleteAfterPrint);
-        };
-        win.addEventListener("afterprint", deleteAfterPrint, { once: true });
-        setTimeout(startPrint, 5000);
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
       }
       async function deleteItem(id) {
         try {
