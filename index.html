@@ -1668,6 +1668,56 @@
         }
         return btoa(binary);
       }
+      function validatePdfBytes(bytes) {
+        const decoder = new TextDecoder();
+        const header = decoder.decode(bytes.subarray(0, 8));
+        if (!/^%PDF-1\.\d$/.test(header)) {
+          throw new Error("PDF data has an invalid or missing header");
+        }
+        const tail = decoder.decode(bytes.subarray(-2048));
+        if (!/%%EOF\s*$/.test(tail)) {
+          throw new Error("PDF data is incomplete (missing EOF marker)");
+        }
+        const startXref = tail.match(/startxref\s+(\d+)\s+%%EOF\s*$/);
+        if (!startXref) throw new Error("PDF cross-reference table is missing");
+        const xrefOffset = Number(startXref[1]);
+        if (
+          !Number.isSafeInteger(xrefOffset) ||
+          xrefOffset < 0 ||
+          xrefOffset >= bytes.length
+        ) {
+          throw new Error("PDF cross-reference offset is invalid");
+        }
+        const xrefText = decoder.decode(bytes.subarray(xrefOffset));
+        const xrefHeader = xrefText.match(/^xref\n0 (\d+)\n/);
+        if (!xrefHeader)
+          throw new Error("PDF cross-reference table is invalid");
+        const objectCount = Number(xrefHeader[1]);
+        const entries = xrefText
+          .slice(xrefHeader[0].length)
+          .split("\n")
+          .slice(0, objectCount);
+        if (
+          !Number.isSafeInteger(objectCount) ||
+          objectCount < 2 ||
+          entries.length !== objectCount ||
+          !/^0000000000 65535 f ?$/.test(entries[0])
+        ) {
+          throw new Error("PDF cross-reference entries are incomplete");
+        }
+        for (let id = 1; id < objectCount; id++) {
+          const entry = entries[id].match(/^(\d{10}) 00000 n ?$/);
+          if (!entry) throw new Error(`PDF object ${id} has an invalid offset`);
+          const objectOffset = Number(entry[1]);
+          const objectHeader = decoder.decode(
+            bytes.subarray(objectOffset, objectOffset + `${id} 0 obj`.length),
+          );
+          if (objectHeader !== `${id} 0 obj`) {
+            throw new Error(`PDF object ${id} is missing`);
+          }
+        }
+        return bytes;
+      }
       function imageBytesFromDataUrl(dataUrl) {
         const comma = dataUrl.indexOf(",");
         if (comma < 0 || !dataUrl.slice(0, comma).includes(";base64")) {
@@ -1814,6 +1864,7 @@
           ),
         );
         const pdfBytes = joinBytes(...chunks);
+        validatePdfBytes(pdfBytes);
         return `data:application/pdf;base64,${base64FromBytes(pdfBytes)}`;
       }
       async function createPassportDoc(imgDataUrl, count, shopName) {
@@ -2028,6 +2079,11 @@
         };
         try {
           const pdfBlob = pdfDataUriToBlob(pdfDataUri);
+          if (!pdfBlob.size || pdfBlob.type !== "application/pdf") {
+            throw new Error(
+              "Generated PDF blob is empty or has the wrong type",
+            );
+          }
           const safeName =
             name.replace(/[\\/:*?"<>|]/g, "_").slice(0, 60) || "Mitra";
           const safeType =
@@ -2039,6 +2095,7 @@
             description: `${payload.type} · ${payload.time}`,
           };
           const boundary = `printmitra_${crypto.randomUUID().replace(/-/g, "")}`;
+          const uploadContentType = `multipart/related; boundary=${boundary}`;
           const body = new Blob(
             [
               `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`,
@@ -2046,7 +2103,7 @@
               pdfBlob,
               `\r\n--${boundary}--`,
             ],
-            { type: `multipart/related; boundary=${boundary}` },
+            { type: uploadContentType },
           );
           const response = await fetch(
             "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,createdTime",
@@ -2054,7 +2111,7 @@
               method: "POST",
               headers: {
                 Authorization: `Bearer ${accessToken}`,
-                "Content-Type": body.type,
+                "Content-Type": uploadContentType,
               },
               body,
             },
@@ -2169,11 +2226,22 @@
         }
       }
       function pdfDataUriToBlob(dataUri) {
-        const parts = dataUri.split(",");
-        if (parts.length !== 2) throw new Error("Invalid PDF data");
-        const raw = atob(parts[1]);
+        const match = String(dataUri).match(
+          /^data:application\/pdf;base64,([A-Za-z0-9+/]+={0,2})$/i,
+        );
+        if (!match || match[1].length % 4 !== 0) {
+          throw new Error("Invalid PDF data URI");
+        }
+        let raw;
+        try {
+          raw = atob(match[1]);
+        } catch {
+          throw new Error("PDF data URI contains invalid base64");
+        }
+        if (!raw.length) throw new Error("PDF data URI is empty");
         const bytes = new Uint8Array(raw.length);
         for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        validatePdfBytes(bytes);
         return new Blob([bytes], { type: "application/pdf" });
       }
       async function fetchDrivePdfBlob(id, accessToken) {
