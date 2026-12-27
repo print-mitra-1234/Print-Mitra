@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Print Mitra - आपका स्मार्ट प्रिंट साथी</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Noto+Sans+Devanagari:wght@500;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css"/>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Fredoka', 'Noto Sans Devanagari', sans-serif;
+            background-color: #FFFBEB;
+            background-image: radial-gradient(#FDE68A 2px, transparent 2px);
+            background-size: 28px 28px;
+        }
+        .cartoon-card {
+            background: #FFFFFF;
+            border: 4px solid #1E293B;
+            border-radius: 24px;
+            box-shadow: 7px 7px 0px #1E293B;
+        }
+        .cartoon-btn {
+            border: 3px solid #1E293B;
+            border-radius: 16px;
+            box-shadow: 4px 4px 0px #1E293B;
+            transition: all 0.12s ease;
+            cursor: pointer;
+        }
+        .cartoon-btn:active {
+            transform: translate(3px, 3px);
+            box-shadow: 1px 1px 0px #1E293B;
+        }
+        .cartoon-input {
+            border: 3px solid #1E293B;
+            border-radius: 14px;
+        }
+        @keyframes floatBounce {
+            0%, 100% { transform: translateY(0px) rotate(-2deg); }
+            50% { transform: translateY(-10px) rotate(2deg); }
+        }
+        .animate-mascot { animation: floatBounce 2.6s ease-in-out infinite; }
+    </style>
+</head>
+<body class="min-h-screen text-slate-900 pb-10">
+
+    <!-- Welcome Screen -->
+    <div id="welcomeScreen" class="fixed inset-0 bg-gradient-to-b from-amber-300 via-yellow-200 to-sky-200 z-50 flex flex-col items-center justify-center p-6 text-center">
+        <div class="cartoon-card p-8 max-w-sm w-full bg-white">
+            <div class="animate-mascot text-6xl mb-3">🖨️</div>
+            <h1 class="text-3xl font-extrabold">Print Mitra</h1>
+            <p class="text-slate-600 text-sm mt-2 mb-6">QR स्कैन करें और A4 PDF सीधे दुकानदार को भेजें।</p>
+            <button onclick="enterApp()" class="cartoon-btn w-full bg-emerald-400 font-extrabold text-xl py-3.5">चलो प्रिंट करें! 🚀</button>
+            <button onclick="enterAsShopkeeper()" class="mt-4 text-xs font-bold text-slate-600 underline">दुकानदार डैशबोर्ड 🏪</button>
+        </div>
+    </div>
+
+    <!-- Navbar -->
+    <nav class="bg-sky-400 border-b-4 border-slate-900 p-3.5 sticky top-0 z-30">
+        <div class="max-w-5xl mx-auto flex justify-between items-center">
+            <div onclick="showWelcome()" class="flex items-center gap-2 cursor-pointer font-extrabold text-xl">🖨️ Print Mitra</div>
+            <div class="flex gap-2">
+                <button onclick="switchMode('customer')" id="btnCust" class="cartoon-btn bg-yellow-300 px-3 py-1.5 font-extrabold text-xs md:text-sm">📱 कस्टमर</button>
+                <button onclick="switchMode('shop')" id="btnShop" class="cartoon-btn bg-white px-3 py-1.5 font-extrabold text-xs md:text-sm">🏪 दुकानदार</button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Cloud Setup Banner -->
+    <div id="setupBanner" class="max-w-3xl mx-auto mt-4 px-4 hidden">
+        <div class="cartoon-card bg-amber-200 p-4 text-sm">
+            <p class="font-extrabold">☁️ Firebase Realtime Database URL</p>
+            <div class="mt-2 flex gap-2">
+                <input type="text" id="firebaseUrlInput" placeholder="https://your-project-default-rtdb.firebaseio.com" class="cartoon-input flex-1 p-2 bg-white text-xs font-semibold">
+                <button onclick="saveFirebaseUrl()" class="cartoon-btn bg-emerald-400 px-4 py-2 font-extrabold text-xs">कनेक्ट</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Customer Section -->
+    <div id="customerSection" class="max-w-md mx-auto p-4 mt-4">
+        <div class="cartoon-card p-6 bg-white space-y-4">
+            <div class="grid grid-cols-2 gap-2 bg-slate-100 p-1.5 rounded-2xl border-2 border-slate-900">
+                <button onclick="setDocType('idcard')" id="tabIdCard" class="py-2 rounded-xl font-extrabold text-xs bg-sky-400 border-2 border-slate-900">🪪 ID कार्ड</button>
+                <button onclick="setDocType('normal')" id="tabNormal" class="py-2 rounded-xl font-extrabold text-xs text-slate-600">🖼️ A4 पेज</button>
+            </div>
+
+            <input type="text" id="custName" placeholder="आपका नाम (उदा. राहुल)" class="cartoon-input w-full p-3 font-bold bg-amber-50/50">
+
+            <div id="idCardInputs" class="space-y-3">
+                <div class="p-3 rounded-2xl border-2 border-dashed border-slate-900 bg-sky-50">
+                    <label class="block text-xs font-extrabold mb-1">Front:</label>
+                    <input type="file" accept="image/*" onchange="loadImageToCrop(event, 'front')" class="text-xs w-full">
+                    <img id="frontPreview" class="mt-2 max-h-24 mx-auto rounded-lg border-2 border-slate-900 hidden">
+                </div>
+                <div class="p-3 rounded-2xl border-2 border-dashed border-slate-900 bg-pink-50">
+                    <label class="block text-xs font-extrabold mb-1">Back:</label>
+                    <input type="file" accept="image/*" onchange="loadImageToCrop(event, 'back')" class="text-xs w-full">
+                    <img id="backPreview" class="mt-2 max-h-24 mx-auto rounded-lg border-2 border-slate-900 hidden">
+                </div>
+            </div>
+
+            <div id="normalInputs" class="hidden">
+                <div class="p-4 rounded-2xl border-2 border-dashed border-slate-900 bg-purple-50">
+                    <input type="file" accept="image/*" onchange="loadSinglePhoto(event)" class="text-xs w-full">
+                    <img id="singlePreview" class="mt-3 max-h-36 mx-auto rounded-lg border-2 border-slate-900 hidden">
+                </div>
+            </div>
+
+            <button onclick="generateAndSendA4()" class="cartoon-btn w-full bg-emerald-400 font-extrabold py-4 text-lg">🚀 A4 PDF भेजें</button>
+            <div id="statusBox" class="hidden p-3 rounded-xl border-2 border-slate-900 text-center font-extrabold text-sm"></div>
+        </div>
+    </div>
+
+    <!-- Crop Modal -->
+    <div id="cropModal" class="fixed inset-0 bg-slate-900/80 hidden flex-col items-center justify-center p-4 z-50">
+        <div class="cartoon-card bg-white p-5 max-w-md w-full">
+            <div class="max-h-72 overflow-hidden bg-slate-200 rounded-xl border-2 border-slate-900">
+                <img id="cropTarget" class="max-w-full">
+            </div>
+            <div class="flex justify-end gap-3 mt-4">
+                <button onclick="closeCropModal()" class="cartoon-btn px-4 py-2 bg-slate-200 font-extrabold text-sm">रद्द</button>
+                <button onclick="applyCrop()" class="cartoon-btn px-5 py-2 bg-emerald-400 font-extrabold text-sm">सेव</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Shop Section -->
+    <div id="shopSection" class="max-w-5xl mx-auto p-4 mt-4 hidden grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="cartoon-card p-6 bg-yellow-200 text-center flex flex-col items-center">
+            <div id="qrcode" class="p-3 border-4 border-slate-900 rounded-2xl bg-white"></div>
+            <button onclick="window.print()" class="cartoon-btn mt-5 bg-sky-400 px-5 py-2.5 font-extrabold text-sm w-full">🖨️ QR प्रिंट</button>
+            <button onclick="toggleSetupBanner()" class="mt-3 text-xs font-extrabold underline">⚙️ क्लाउड URL</button>
+        </div>
+        <div class="md:col-span-2 cartoon-card p-6 bg-white">
+            <div class="flex justify-between items-center border-b-4 border-slate-900 pb-3 mb-4">
+                <h2 class="text-xl font-extrabold">🖨️ लाइव प्रिंट क्यू</h2>
+                <div class="flex items-center gap-2">
+                    <label class="flex items-center gap-1 text-xs font-extrabold bg-amber-100 px-2 py-1 rounded-lg border-2 border-slate-900">
+                        <input type="checkbox" id="autoDeleteCheck" checked> ऑटो-डिलीट
+                    </label>
+                    <button onclick="fetchShopQueue()" class="cartoon-btn bg-sky-300 px-3 py-1.5 font-extrabold text-xs">🔄</button>
+                </div>
+            </div>
+            <div id="queueList" class="space-y-3"></div>
+        </div>
+    </div>
+
+    <script>
+        const queueStore = new Map();
+        let cropper = null, currentSide = '', docType = 'idcard';
+        let frontDataUrl = null, backDataUrl = null, singleDataUrl = null;
+        let dbUrl = localStorage.getItem('printmitra_db_url') || '';
+
+        window.onload = () => {
+            const params = new URLSearchParams(window.location.search);
+            const cloudParam = params.get('db');
+            if (cloudParam) {
+                const clean = decodeURIComponent(cloudParam);
+                if (/^https:\/\/[a-z0-9.-]+\.firebaseio\.com$/i.test(clean)) {
+                    dbUrl = clean;
+                    localStorage.setItem('printmitra_db_url', dbUrl);
+                }
+            }
+            if (dbUrl) document.getElementById('firebaseUrlInput').value = dbUrl;
+            if (params.get('mode') === 'shop') {
+                document.getElementById('welcomeScreen').classList.add('hidden');
+                switchMode('shop');
+            } else {
+                switchMode('customer');
+            }
+            generateQR();
+            setInterval(fetchShopQueue, 4000);
+        };
+
+        function enterApp() { document.getElementById('welcomeScreen').classList.add('hidden'); switchMode('customer'); }
+        function enterAsShopkeeper() { document.getElementById('welcomeScreen').classList.add('hidden'); switchMode('shop'); if (!dbUrl) document.getElementById('setupBanner').classList.remove('hidden'); }
+        function showWelcome() { document.getElementById('welcomeScreen').classList.remove('hidden'); }
+        function toggleSetupBanner() { document.getElementById('setupBanner').classList.toggle('hidden'); }
+
+        function saveFirebaseUrl() {
+            const val = document.getElementById('firebaseUrlInput').value.trim().replace(/\/$/, '');
+            if (!/^https:\/\/[a-z0-9.-]+\.firebaseio\.com$/i.test(val)) return alert('सही Firebase RTDB URL डालें');
+            dbUrl = val;
+            localStorage.setItem('printmitra_db_url', dbUrl);
+            document.getElementById('setupBanner').classList.add('hidden');
+            generateQR();
+            fetchShopQueue();
+        }
+
+        function switchMode(mode) {
+            const cust = document.getElementById('customerSection');
+            const shop = document.getElementById('shopSection');
+            if (mode === 'customer') {
+                cust.classList.remove('hidden'); shop.classList.add('hidden'); shop.classList.remove('grid');
+            } else {
+                cust.classList.add('hidden'); shop.classList.remove('hidden'); shop.classList.add('grid');
+                if (!dbUrl) document.getElementById('setupBanner').classList.remove('hidden');
+                fetchShopQueue();
+            }
+        }
+
+        function setDocType(type) {
+            docType = type;
+            document.getElementById('idCardInputs').classList.toggle('hidden', type !== 'idcard');
+            document.getElementById('normalInputs').classList.toggle('hidden', type === 'idcard');
+        }
+
+        function generateQR() {
+            const el = document.getElementById('qrcode');
+            el.innerHTML = '';
+            const base = window.location.href.split('?')[0];
+            const link = dbUrl ? `${base}?mode=customer&db=${encodeURIComponent(dbUrl)}` : `${base}?mode=customer`;
+            new QRCode(el, { text: link, width: 190, height: 190 });
+        }
+
+        function loadImageToCrop(event, side) {
+            const file = event.target.files[0];
+            if (!file) return;
+            currentSide = side;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = document.getElementById('cropTarget');
+                img.src = e.target.result;
+                document.getElementById('cropModal').classList.remove('hidden');
+                document.getElementById('cropModal').classList.add('flex');
+                if (cropper) cropper.destroy();
+                cropper = new Cropper(img, { aspectRatio: 85.6 / 54, viewMode: 1 });
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function closeCropModal() { document.getElementById('cropModal').classList.add('hidden'); document.getElementById('cropModal').classList.remove('flex'); }
+
+        function applyCrop() {
+            const data = cropper.getCroppedCanvas({ width: 1000, height: 630 }).toDataURL('image/jpeg', 0.85);
+            if (currentSide === 'front') { frontDataUrl = data; const p = document.getElementById('frontPreview'); p.src = data; p.classList.remove('hidden'); }
+            else { backDataUrl = data; const p = document.getElementById('backPreview'); p.src = data; p.classList.remove('hidden'); }
+            closeCropModal();
+        }
+
+        function loadSinglePhoto(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => { singleDataUrl = e.target.result; const p = document.getElementById('singlePreview'); p.src = singleDataUrl; p.classList.remove('hidden'); };
+            reader.readAsDataURL(file);
+        }
+
+        async function generateAndSendA4() {
+            const name = document.getElementById('custName').value.trim() || 'Mitra';
+            const statusBox = document.getElementById('statusBox');
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+            if (docType === 'idcard') {
+                if (!frontDataUrl || !backDataUrl) return alert('Front और Back दोनों फोटो चुनें');
+                doc.addImage(frontDataUrl, 'JPEG', 14, 20, 85.6, 54);
+                doc.addImage(backDataUrl, 'JPEG', 110, 20, 85.6, 54);
+            } else {
+                if (!singleDataUrl) return alert('फोटो चुनें');
+                doc.addImage(singleDataUrl, 'JPEG', 15, 15, 180, 250);
+            }
+
+            const payload = {
+                name,
+                type: docType === 'idcard' ? 'ID Card (A4)' : 'Full Page (A4)',
+                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                pdf: doc.output('datauristring')
+            };
+
+            statusBox.classList.remove('hidden');
+            statusBox.className = 'p-3 rounded-xl border-2 border-slate-900 text-center font-extrabold text-sm bg-yellow-200';
+            statusBox.textContent = '⏳ भेजा जा रहा है...';
+
+            if (dbUrl) {
+                await fetch(`${dbUrl}/prints.json`, { method: 'POST', body: JSON.stringify(payload) });
+            } else {
+                const local = JSON.parse(localStorage.getItem('printmitra_local') || '[]');
+                local.push({ id: String(Date.now()), ...payload });
+                localStorage.setItem('printmitra_local', JSON.stringify(local));
+            }
+
+            statusBox.className = 'p-3 rounded-xl border-2 border-slate-900 text-center font-extrabold text-sm bg-emerald-300';
+            statusBox.textContent = '🎉 A4 PDF पहुंच गया!';
+        }
+
+        function escapeText(str) {
+            return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+        }
+
+        async function fetchShopQueue() {
+            const list = document.getElementById('queueList');
+            let items = [];
+            if (dbUrl) {
+                try {
+                    const res = await fetch(`${dbUrl}/prints.json`);
+                    const data = await res.json();
+                    if (data) items = Object.keys(data).map(k => ({ id: k, ...data[k] })).reverse();
+                } catch (e) {}
+            } else {
+                items = JSON.parse(localStorage.getItem('printmitra_local') || '[]').reverse();
+            }
+
+            queueStore.clear();
+            if (!items.length) { list.innerHTML = '<p class="text-center py-8 font-extrabold text-slate-500">कोई प्रिंट नहीं है</p>'; return; }
+
+            list.innerHTML = items.map(item => {
+                queueStore.set(String(item.id), item.pdf);
+                return `
+                    <div class="flex flex-wrap justify-between items-center p-4 border-2 border-slate-900 rounded-2xl bg-sky-50 gap-2">
+                        <div>
+                            <span class="bg-yellow-300 border border-slate-900 text-[10px] font-extrabold px-2 py-0.5 rounded-full">${escapeText(item.type)}</span>
+                            <p class="font-extrabold text-lg mt-0.5">📄 ${escapeText(item.name)}_A4.pdf</p>
+                            <p class="text-xs font-bold text-slate-500">⏰ ${escapeText(item.time)}</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button data-id="${escapeText(item.id)}" class="js-print cartoon-btn bg-emerald-400 px-4 py-2 font-extrabold text-sm">🖨️ Print A4</button>
+                            <button data-id="${escapeText(item.id)}" class="js-del cartoon-btn bg-rose-400 px-3 py-2 font-extrabold text-sm">🗑️</button>
+                        </div>
+                    </div>`;
+            }).join('');
+
+            list.querySelectorAll('.js-print').forEach(btn => btn.addEventListener('click', () => printPdfData(btn.dataset.id)));
+            list.querySelectorAll('.js-del').forEach(btn => btn.addEventListener('click', () => deleteItem(btn.dataset.id)));
+        }
+
+        function printPdfData(id) {
+            const dataUri = queueStore.get(String(id));
+            if (!dataUri) return;
+            const win = window.open('', '_blank');
+            if (!win) return;
+            const iframe = win.document.createElement('iframe');
+            iframe.style.width = '100%';
+            iframe.style.height = '100%';
+            iframe.style.border = '0';
+            iframe.src = dataUri;
+            win.document.body.style.margin = '0';
+            win.document.body.appendChild(iframe);
+            setTimeout(() => {
+                win.print();
+                if (document.getElementById('autoDeleteCheck').checked) deleteItem(id);
+            }, 700);
+        }
+
+        async function deleteItem(id) {
+            if (dbUrl) {
+                await fetch(`${dbUrl}/prints/${encodeURIComponent(id)}.json`, { method: 'DELETE' });
+            } else {
+                const local = JSON.parse(localStorage.getItem('printmitra_local') || '[]').filter(i => String(i.id) !== String(id));
+                localStorage.setItem('printmitra_local', JSON.stringify(local));
+            }
+            fetchShopQueue();
+        }
+    </script>
+</body>
+</html>
